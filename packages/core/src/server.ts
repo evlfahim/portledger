@@ -36,8 +36,13 @@ import type {
   PortRecord,
   ScannerDriver,
 } from './types';
-import type { JsonlLedger } from './ledger';
 import { detectConflicts, triage } from './intent';
+// NOTE: JsonlLedger is imported from './ledger' (not re-exported through
+// './index') so tsup keeps a single declaration chunk shared with the main
+// entry point. Re-exporting it via index would fork two structurally
+// identical but nominally incompatible class declarations in the .d.ts
+// output, breaking consumers that pass a JsonlLedger to createApiServer.
+import type { JsonlLedger } from './ledger';
 import { executeAction } from './actions';
 import { resolveProject } from './resolver';
 
