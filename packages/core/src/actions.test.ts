@@ -368,6 +368,6 @@ describe('executeAction (audit trail)', () => {
     const ledger = new JsonlLedger({ dir });
     const action = await executeAction('undo', {}, { ledger });
     expect(action.result).toBe('error');
-    expect(action.detail).toMatch(/no actions/i);
+    expect(action.detail).toMatch(/no release actions to undo/i);
   });
 });

@@ -7,7 +7,7 @@
  */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import {
   JsonlLedger,
   LsofDriver,
@@ -19,7 +19,6 @@ import {
   findFreePort,
   detectConflicts,
   reserve as reserveIntent,
-  release as releaseIntent,
   resolveProject,
   triage,
   version,
@@ -321,15 +320,17 @@ function parseTtl(ttl: string): number | null {
 async function cmdRelease(ctx: CliContext, args: ParsedArgs): Promise<void> {
   const id = flagStr(args.flags, 'id') ?? args.positional[0];
   if (!id) fail('release requires an intent id (positional or --id)', ctx.json);
-  const released = releaseIntent(ctx.ledger, id);
-  if (released === null) {
-    fail(`unknown or already-released intent ${id}`, ctx.json);
-  }
-  out(
-    ctx,
-    released,
-    `released intent ${released.id} (port ${String(released.port)}, ${released.project})`,
+  // Route through executeAction so the release is recorded in the audit
+  // trail and can be reversed with `undo`.
+  const action = await executeAction(
+    'release',
+    { intentId: id },
+    { ledger: ctx.ledger, actor: ctx.actor },
   );
+  if (action.result === 'error') {
+    fail(action.detail, ctx.json);
+  }
+  out(ctx, action, `${action.result}: ${action.detail}`);
 }
 
 async function cmdConflicts(ctx: CliContext, args: ParsedArgs): Promise<void> {
@@ -379,10 +380,49 @@ async function cmdKill(ctx: CliContext, args: ParsedArgs): Promise<void> {
   const action = await executeAction(
     'kill',
     { pid, port: Number.isInteger(port) ? port : undefined, listeners },
-    { ledger: ctx.ledger, actor: ctx.actor, listProcesses: defaultProcessLister() },
+    {
+      ledger: ctx.ledger,
+      actor: ctx.actor,
+      listProcesses: defaultProcessLister(),
+      // Never signal ourselves or our ancestors: if the listener happens to
+      // be an ancestor of this CLI process, the tree walk would otherwise
+      // SIGTERM the CLI mid-flight.
+      excludePids: selfAndAncestors(),
+    },
   );
   out(ctx, action, `${action.result}: ${action.detail}`);
   if (action.result === 'error') process.exit(1);
+}
+
+/**
+ * This process's pid plus every ancestor pid, read from the process table.
+ * Used to protect the CLI from killing itself during a tree walk.
+ */
+function selfAndAncestors(): number[] {
+  const chain: number[] = [process.pid];
+  try {
+    const table = execFileSync('ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8' });
+    const parentOf = new Map<number, number>();
+    for (const line of table.split('\n')) {
+      const cols = line.trim().split(/\s+/);
+      if (cols.length < 2) continue;
+      const pid = Number.parseInt(cols[0] ?? '', 10);
+      const ppid = Number.parseInt(cols[1] ?? '', 10);
+      if (Number.isInteger(pid) && Number.isInteger(ppid)) parentOf.set(pid, ppid);
+    }
+    let cur = process.pid;
+    const seen = new Set<number>([cur]);
+    for (;;) {
+      const parent = parentOf.get(cur);
+      if (parent === undefined || seen.has(parent)) break;
+      seen.add(parent);
+      chain.push(parent);
+      cur = parent;
+    }
+  } catch {
+    // ps unavailable: at least protect ourselves.
+  }
+  return chain;
 }
 
 async function cmdReassign(ctx: CliContext, args: ParsedArgs): Promise<void> {
@@ -489,7 +529,9 @@ async function cmdUndo(ctx: CliContext, args: ParsedArgs): Promise<void> {
 
 async function cmdWatch(ctx: CliContext, args: ParsedArgs): Promise<void> {
   const intervalMs = (flagInt(args.flags, 'interval') ?? 5) * 1000;
-  const iterations = flagInt(args.flags, 'once') ? 1 : Infinity;
+  // --once may be stored as boolean true or as a string value.
+  const onceFlag = args.flags.get('once');
+  const iterations = onceFlag !== undefined ? 1 : Infinity;
   let previous = new Set<number>();
   let round = 0;
   for (;;) {

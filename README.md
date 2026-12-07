@@ -179,6 +179,42 @@ children are proven to require SIGKILL escalation; reassign dry-run leaves
 files untouched while the real run writes the `.bak` backup; release → undo
 round-trips the intent.
 
+## CLI (`apps/cli`)
+
+A thin adapter over `@portledger/core` — every command accepts `--json` for
+machine-readable output, and `--ledger-dir <dir>` (or `PORTLEDGER_DIR`) to
+point at a non-default ledger directory.
+
+```text
+portledger scan                          snapshot every listener, attributed and triaged
+portledger ledger [--port N] [--kind K]  show the intent/audit ledger
+portledger reserve <port> --project P --why "..." [--ttl 8h]
+portledger release <intent-id>           release an intent (audited, undoable)
+portledger conflicts                     detect collisions, squatters, zombies
+portledger kill <port> [--pid N] [--dry-run]
+portledger reassign <port> --config <file> [--range-start N] [--range-end N] [--dry-run]
+portledger history [port] [--since <iso-date>]
+portledger watch [--interval <sec>] [--once]
+portledger undo [--id <action-id>]       reverse the most recent release
+```
+
+Example:
+
+```console
+$ node apps/cli/dist/index.js scan --json
+{
+  "scannedAt": "2026-12-07T08:17:00.000Z",
+  "driver": "lsof",
+  "records": [ { "port": 4399, "state": "unclaimed+alive", "process": { "pid": 17751, "name": "node" }, ... } ],
+  "conflicts": []
+}
+```
+
+Safety note on `kill`: the CLI computes its own pid plus every ancestor pid
+and passes them as `excludePids` to the core kill executor, so a listener
+that happens to be an ancestor of the CLI can never cause the CLI to
+self-terminate mid-action.
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,

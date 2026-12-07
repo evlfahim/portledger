@@ -142,6 +142,13 @@ export interface KillOptions {
    * that also reaps them, since signal 0 succeeds on unreaped zombies.
    */
   isAlive?: (pid: number) => boolean;
+  /**
+   * Pids that must never be signalled (e.g. the caller's own process and
+   * its ancestors). They are filtered out of the process tree before any
+   * signal is sent, so a CLI can safely kill a listener that happens to be
+   * an ancestor of itself without self-terminating.
+   */
+  excludePids?: readonly number[];
 }
 
 export interface KillResult {
@@ -169,8 +176,10 @@ export async function killProcessTree(
 
   const table = await listProcesses();
   const tree = collectProcessTree(rootPid, table);
+  const excluded = new Set(options.excludePids ?? []);
+  const targets = tree.filter((pid) => !excluded.has(pid));
 
-  for (const pid of tree) {
+  for (const pid of targets) {
     try {
       process.kill(pid, 'SIGTERM');
     } catch (err) {
@@ -182,13 +191,13 @@ export async function killProcessTree(
   const deadline = Date.now() + graceMs;
   while (Date.now() < deadline) {
     if (!isAlive(rootPid)) {
-      return { killed: tree, escalated: false, gone: true };
+      return { killed: targets, escalated: false, gone: true };
     }
     await sleep(pollMs);
   }
 
   // Escalate: SIGKILL every survivor.
-  const survivors = tree.filter((pid) => isAlive(pid));
+  const survivors = targets.filter((pid) => isAlive(pid));
   for (const pid of survivors) {
     try {
       process.kill(pid, 'SIGKILL');
@@ -199,11 +208,11 @@ export async function killProcessTree(
   const forceDeadline = Date.now() + forceWaitMs;
   while (Date.now() < forceDeadline) {
     if (!isAlive(rootPid)) {
-      return { killed: tree, escalated: true, gone: true };
+      return { killed: targets, escalated: true, gone: true };
     }
     await sleep(pollMs);
   }
-  return { killed: tree, escalated: true, gone: !isAlive(rootPid) };
+  return { killed: targets, escalated: true, gone: !isAlive(rootPid) };
 }
 
 /** True when nothing is listening on `host:port` (real TCP bind probe). */
@@ -333,6 +342,8 @@ export interface ActionExecutorOptions {
   listProcesses?: ProcessLister;
   /** Default bind host for port probes. Default "127.0.0.1". */
   host?: string;
+  /** Pids never to signal during kill (e.g. the caller's own ancestors). */
+  excludePids?: readonly number[];
 }
 
 /**
@@ -398,6 +409,7 @@ export async function executeAction(
         }
         const kill = await killProcessTree(pid, {
           listProcesses: options.listProcesses,
+          excludePids: options.excludePids,
         });
         return kill.gone
           ? record(
@@ -487,16 +499,19 @@ export async function executeAction(
             actions.push(entry.payload.action);
           }
         }
+        // Without an explicit id, undo targets the most recent *release*
+        // action — kills and reassigns are not reversible by re-reserving.
+        const releases = actions.filter((a) => a.type === 'release');
         const target =
           params.actionId !== undefined
             ? actions.find((a) => a.id === params.actionId)
-            : actions[actions.length - 1];
+            : releases[releases.length - 1];
         if (!target) {
           return record(
             'error',
             params.actionId !== undefined
               ? `unknown action ${params.actionId}`
-              : 'no actions to undo',
+              : 'no release actions to undo',
             null,
             null,
             false,
