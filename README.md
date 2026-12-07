@@ -144,6 +144,41 @@ asserts the engine flags it as `unclaimed-alive`, detects a conflicting
 claim as a `port-collision` naming both sides, and returns to squatter after
 release.
 
+## Action executor (kill / reassign / release / undo)
+
+`packages/core/src/actions.ts` implements the "end in an action" layer. Every
+executed (or dry-run) action is appended to the ledger as an `action.executed`
+event, forming the audit trail:
+
+```ts
+import { executeAction, killProcessTree, findFreePort, rewriteConfigFile } from '@portledger/core';
+
+await executeAction('kill', { pid: 1234 }, { ledger, actor: 'alice' });
+await executeAction('reassign', { port: 3000, configFile: '.env', rangeStart: 3000, rangeEnd: 3099, dryRun: true }, { ledger });
+await executeAction('release', { intentId: 'id-...' }, { ledger });
+await executeAction('undo', {}, { ledger }); // re-reserves the last released intent
+```
+
+- **kill** — `collectProcessTree()` walks the process table (injectable
+  `ProcessLister`; default `ps -eo pid=,ppid=` on POSIX, PowerShell on
+  Windows) and orders members leaves-first; `killProcessTree()` sends SIGTERM,
+  waits a grace window, then escalates survivors to SIGKILL. The pid can be
+  given directly or resolved from a listener snapshot via `port`.
+- **reassign** — `findFreePort()` probes a port range with real TCP binds
+  (`isPortFree()`), then `rewriteConfigFile()` replaces the old port with
+  word-boundary matching (3000 never matches 30000) and writes a `.bak`
+  backup before touching the file. `dryRun: true` computes everything and
+  touches nothing.
+- **release / undo** — release delegates to the intent engine; undo reverses
+  the most recent release by re-reserving its intent ("restored by undo").
+
+Verified by `actions.test.ts` (19 tests): a real listening server is spawned
+in a child process, killed via `executeAction('kill')`, and the test asserts
+the port is free afterwards and the audit entry is recorded; SIGTERM-ignoring
+children are proven to require SIGKILL escalation; reassign dry-run leaves
+files untouched while the real run writes the `.bak` backup; release → undo
+round-trips the intent.
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
