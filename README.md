@@ -113,6 +113,37 @@ resolveProject('/home/alice/code/api/packages/server');
 Verified with a temp-directory fixture tree (`resolver.test.ts`, 24 tests,
 tree created in the OS temp folder and deleted after each test).
 
+## Intent engine & triage
+
+`packages/core/src/intent.ts` implements the intent layer over an injected
+`JsonlLedger` and `Clock` — pure functions, no ports or processes of its own:
+
+```ts
+import { reserve, release, triage, detectConflicts, classifyPort } from '@portledger/core';
+
+reserve(ledger, { port: 3000, project: 'api', why: 'dev server', ttlMs: 8 * 3600e3, createdBy: 'alice' });
+const records = triage(listeners, ledger.activeIntents(), claims, { clock });
+detectConflicts(records, ledger.activeIntents());
+```
+
+- **reserve / release** — validate port/project/why/ttl, append to the ledger;
+  release is idempotent (unknown ids return null).
+- **TTL expiry** — `isIntentExpired()` and `activeIntents()` drop intents
+  whose TTL elapsed; `ttlMs: null` means "until released".
+- **Four-state triage** — `classifyPort()` yields `claimed-alive`,
+  `claimed-idle`, `unclaimed-alive` (squatter), `zombie` (alive past
+  `zombieAfterMs`, default 24h, with no intent), or `free`; `triage()` builds
+  one `PortRecord` per port with state, matching intent, and claimants.
+- **Conflict detection** — `detectConflicts()` flags `squatter` (live, no
+  intent), `zombie`, and `port-collision` (intent project disagrees with a
+  declared claim, or multiple claim projects), with a suggested winner.
+
+Verified by `intent.test.ts` (15 tests), including an integration test that
+spins up a real listening server on an ephemeral port, connects to it, and
+asserts the engine flags it as `unclaimed-alive`, detects a conflicting
+claim as a `port-collision` naming both sides, and returns to squatter after
+release.
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,

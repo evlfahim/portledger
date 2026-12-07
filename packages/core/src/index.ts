@@ -11,6 +11,7 @@ export * from './types';
 export * from './ledger';
 export * from './scanner';
 export * from './resolver';
+export * from './intent';
 
 /** Placeholder for the pure scan API (implemented in step 3+). */
 export interface CoreHealth {
