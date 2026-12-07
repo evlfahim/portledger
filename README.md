@@ -87,6 +87,32 @@ implementations:
 `defaultDriver()` picks the host-appropriate driver. Parsing is verified
 against checked-in fixtures: `npm test -- scanner` (15 tests).
 
+## Project resolver
+
+`packages/core/src/resolver.ts` attributes a process cwd to a project:
+
+```ts
+import { resolveProject, resolveListener, parseClaimsFile } from '@portledger/core';
+
+resolveProject('/home/alice/code/api/packages/server');
+// → { name: 'api', repoRoot: '/home/alice/code/api', rootMarker: 'git',
+//     claimsFile: '/home/alice/code/api/.portledger.json', claims: [...] }
+```
+
+- Walks up from the cwd (max 32 levels) looking for `.git` (directory or
+  worktree file) or `package.json`; the nearest `.git` wins as repo root.
+- Project name comes from package.json `name`, falling back to the
+  repo-root directory name.
+- An optional `.portledger.json` at the repo root is parsed into `Claim`
+  records (`{ project?, owner?, ports: number[], declaredAt? }`); malformed
+  files are rejected to null, never thrown.
+- `resolveListener()` attributes a `Listener` via its process cwd;
+  `collectClaims()` / `claimantsForPort()` aggregate claims across repos
+  for the conflict resolver.
+
+Verified with a temp-directory fixture tree (`resolver.test.ts`, 24 tests,
+tree created in the OS temp folder and deleted after each test).
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
