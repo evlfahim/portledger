@@ -647,12 +647,18 @@ function ancestorPids(startPid: number): number[] {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  if (args.command === '' || args.command === 'help' || hasFlag(args.flags, 'help')) {
-    process.stdout.write(USAGE);
+  // Version check must come before the empty-command/help branch so that
+  // `portledger --version` (a flag with no command) prints just the version.
+  if (
+    args.command === 'version' ||
+    hasFlag(args.flags, 'version') ||
+    hasFlag(args.flags, 'v')
+  ) {
+    process.stdout.write(version + '\n');
     return;
   }
-  if (args.command === 'version' || hasFlag(args.flags, 'version')) {
-    process.stdout.write(version + '\n');
+  if (args.command === '' || args.command === 'help' || hasFlag(args.flags, 'help')) {
+    process.stdout.write(USAGE);
     return;
   }
   const ctx = makeContext(args.flags);

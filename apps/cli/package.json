@@ -11,7 +11,7 @@
     "build": "tsup src/index.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
+  "devDependencies": {
     "@portledger/core": "0.1.0"
   }
 }

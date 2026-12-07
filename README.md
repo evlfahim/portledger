@@ -32,9 +32,42 @@ npm test           # run vitest suite (exits 0)
 npm run build      # tsup builds core+cli+vscode, vite build for web
 npm run typecheck  # strict TS check across all workspaces
 
-node apps/cli/dist/index.js            # prints core health
+node apps/cli/dist/index.js            # prints usage
 node apps/cli/dist/index.js --version  # prints version
+node apps/cli/dist/index.js scan --json
 ```
+
+## Packaging & installation
+
+The CLI ships as `@portledger/cli` with a `portledger` bin shim. The bin is
+self-contained: tsup inlines `@portledger/core` into `apps/cli/dist/index.js`
+(core is a devDependency of the CLI, so it is bundled rather than required at
+runtime — the published tarball needs no registry access to core).
+
+```bash
+# From the repo root, after `npm run build`:
+npm link --workspace @portledger/cli   # or: cd apps/cli && npm link
+portledger --version                   # -> 0.1.0
+portledger scan --json                 # parseable JSON snapshot
+```
+
+To smoke-test the packed tarball the way `npx` would consume it:
+
+```bash
+npm pack apps/cli --pack-destination /tmp/pl
+cd /tmp && mkdir -p pl-test && cd pl-test && npm init -y
+npm install /tmp/pl/portledger-cli-0.1.0.tgz
+npx portledger --version && npx portledger scan
+```
+
+### Cross-platform driver degradation
+
+`WindowsDriver` (PowerShell `Get-NetTCPConnection`) reports
+`isSupported() === false` on non-Windows hosts, and `scan()` rejects with an
+`UnsupportedDriverError` carrying a clear message naming the host platform and
+the alternatives (lsof on macOS/Linux, fixtures via `FakeDriver`).
+`defaultDriver()` picks the right driver for `process.platform` automatically.
+This is covered by `packages/core/src/scanner.test.ts`.
 
 ## Development
 
