@@ -31,6 +31,7 @@ import {
   type PortRecord,
   type ScannerDriver,
 } from '@portledger/core';
+import { createApiServer } from '@portledger/core/server';
 
 // ---------------------------------------------------------------------------
 // Argument parsing
@@ -610,12 +611,61 @@ Commands:
   history [port]                per-project time-on-port (--since <iso-date>)
   watch                         poll for drift (--interval <sec>, --once)
   undo                          reverse the last release
+  serve                         localhost HTTP API for the dashboard (--port)
 
 Global flags:
   --json                        machine-readable output (every command)
   --ledger-dir <dir>            ledger directory (default ~/.portledger)
   --version, -v                 print version
 `;
+
+// ---------------------------------------------------------------------------
+// serve — localhost HTTP API (thin adapter over @portledger/core/server)
+// ---------------------------------------------------------------------------
+
+async function cmdServe(ctx: CliContext, args: ParsedArgs): Promise<void> {
+  const port = flagInt(args.flags, 'port') ?? 3123;
+  const api = createApiServer({
+    ledger: ctx.ledger,
+    driver: ctx.driver,
+    actor: ctx.actor,
+    // Never let an API-issued kill signal the CLI/server process or its
+    // ancestors.
+    excludePids: ancestorPids(process.pid),
+  });
+  const bound = await api.listen(port, '127.0.0.1');
+  out(
+    ctx,
+    { url: `http://127.0.0.1:${String(bound)}`, confirmToken: api.confirmToken },
+    `PortLedger API listening on http://127.0.0.1:${String(bound)}\nconfirm token: ${api.confirmToken}`,
+  );
+  const shutdown = (): void => {
+    void api.close().then(() => process.exit(0));
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}
+
+/** The pid plus every ancestor pid (for excludePids safety). */
+function ancestorPids(startPid: number): number[] {
+  const pids: number[] = [startPid];
+  let current = startPid;
+  for (let depth = 0; depth < 32; depth++) {
+    let ppid = 0;
+    try {
+      const stat = execFileSync('ps', ['-o', 'ppid=', '-p', String(current)], {
+        encoding: 'utf8',
+      });
+      ppid = Number.parseInt(stat.trim(), 10);
+    } catch {
+      break;
+    }
+    if (!Number.isInteger(ppid) || ppid <= 1 || pids.includes(ppid)) break;
+    pids.push(ppid);
+    current = ppid;
+  }
+  return pids;
+}
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
@@ -639,6 +689,7 @@ async function main(): Promise<void> {
     case 'history': await cmdHistory(ctx, args); break;
     case 'watch': await cmdWatch(ctx, args); break;
     case 'undo': await cmdUndo(ctx, args); break;
+    case 'serve': await cmdServe(ctx, args); break;
     default:
       fail(`unknown command "${args.command}" — try "portledger help"`, ctx.json);
   }

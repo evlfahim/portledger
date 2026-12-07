@@ -215,6 +215,45 @@ and passes them as `excludePids` to the core kill executor, so a listener
 that happens to be an ancestor of the CLI can never cause the CLI to
 self-terminate mid-action.
 
+## Localhost HTTP API (`portledger serve`)
+
+`portledger serve [--port 3189]` starts the dashboard API on 127.0.0.1 only
+(implementation lives in `packages/core/src/server.ts`, exported as
+`@portledger/core/server` — the pure core stays free of HTTP primitives).
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/api/ports` | GET | `{ scannedAt, driver, records }` — triaged port records |
+| `/api/conflicts` | GET | `{ scannedAt, driver, conflicts }` — collision/squatter/zombie matrix |
+| `/api/confirm-token` | GET | the confirmation token for this server start |
+| `/api/actions` | POST | execute `kill` / `reassign` / `release` / `undo` — **requires the token** |
+| `/api/audit` | GET | audit-log tail (`action.executed` + `meta` entries) |
+
+Security model for destructive actions:
+
+- The server binds to `127.0.0.1` only and sends no CORS headers, so a
+  malicious web page cannot read responses or the token cross-origin.
+- `POST /api/actions` requires a confirmation token, sent as the
+  `X-Confirm-Token` header (or `confirmToken` in the JSON body). The token
+  is regenerated on every server start; the two-step handshake (GET the
+  token, then POST it back) makes drive-by kills impossible — simple
+  cross-origin requests cannot set custom headers.
+- Every executed action is appended to the ledger audit trail via
+  `executeAction`; rejected requests (bad token) are recorded as `meta`
+  entries, so the audit log shows both what ran and what was refused.
+- Kill actions issued over HTTP pass the server's own pid plus ancestors as
+  `excludePids`, so the API can never kill itself.
+
+Example:
+
+```console
+$ TOKEN=$(curl -s http://127.0.0.1:3189/api/confirm-token | jq -r .confirmToken)
+$ curl -s -X POST http://127.0.0.1:3189/api/actions \
+    -H 'content-type: application/json' -H "X-Confirm-Token: $TOKEN" \
+    -d '{"type":"release","intentId":"id-1796632119054-814780"}'
+{ "action": { "type": "release", "result": "ok", "detail": "released intent ... (curl-test, port 4711)" } }
+```
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
