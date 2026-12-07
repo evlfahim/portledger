@@ -9,25 +9,31 @@ const nodeBuiltinsStub = {
   name: 'portledger-node-stub',
   enforce: 'pre' as const,
   resolveId(id: string) {
-    if (/^(node:)?(fs|path|os|child_process|net|readline|events|crypto|util|stream|process)$/u.test(id)) {
+    if (/^(node:)?(fs|path|os|child_process|net|readline|events|crypto|util|stream|process|http)$/u.test(id)) {
       return '\0portledger-browser-stub';
     }
     return null;
   },
   load(id: string) {
     if (id === '\0portledger-browser-stub') {
-      // Named exports used by core's ledger module; all throw if ever called
-      // in a browser context (the dashboard talks to the HTTP API instead).
+      // Named exports used by core's ledger/scanner/server modules; all throw
+      // if ever called in a browser context (the dashboard talks to the
+      // HTTP API instead).
       const names = [
-        'appendFileSync', 'existsSync', 'mkdirSync', 'readFileSync',
+        'appendFileSync', 'copyFileSync', 'existsSync', 'mkdirSync', 'readFileSync',
         'renameSync', 'writeFileSync', 'statSync',
         'join', 'basename', 'dirname', 'resolve', 'sep',
-        'execFile', 'promisify',
+        'execFile', 'promisify', 'createServer', 'spawn', 'spawnSync',
       ];
-      const stub = (n: string) =>
-        n === 'sep'
-          ? `export const sep = '/';`
-          : `export const ${n} = () => { throw new Error('node:${n} is unavailable in the browser build'); };`;
+      const stub = (n: string) => {
+        if (n === 'sep') return `export const sep = '/';`;
+        if (n === 'promisify') {
+          // scanner.ts calls promisify(execFile) at module load; return the
+          // input so the bundle can initialize (calling it still throws).
+          return `export const promisify = (fn) => fn;`;
+        }
+        return `export const ${n} = () => { throw new Error('node:${n} is unavailable in the browser build'); };`;
+      };
       return names.map(stub).join('\n');
     }
     return null;

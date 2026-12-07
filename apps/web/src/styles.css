@@ -1,0 +1,247 @@
+:root {
+  color-scheme: dark light;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #14161a;
+  color: #e6e8ec;
+}
+
+.dashboard {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.subtitle {
+  margin: 0;
+  color: #9aa2b1;
+  font-size: 0.85rem;
+  flex: 1;
+}
+
+.panel {
+  margin-top: 1.5rem;
+  background: #1d2026;
+  border: 1px solid #2c313a;
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+}
+
+.panel h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+.empty {
+  color: #9aa2b1;
+  font-style: italic;
+}
+
+.error {
+  margin-top: 1rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 8px;
+  background: #3a1d1d;
+  border: 1px solid #7a2e2e;
+  color: #ffb4b4;
+}
+
+.action-result {
+  margin-top: 1rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 8px;
+  background: #1d3a2a;
+  border: 1px solid #2e7a4e;
+  color: #b4ffcf;
+}
+
+/* --- state badges ------------------------------------------------------ */
+
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge.claimed-alive {
+  background: #1d3a2a;
+  color: #7ee2a8;
+}
+
+.badge.claimed-idle {
+  background: #1d2c3a;
+  color: #7ec3e2;
+}
+
+.badge.unclaimed-alive {
+  background: #3a2a1d;
+  color: #ffb27e;
+}
+
+.badge.zombie {
+  background: #3a1d1d;
+  color: #ff9e9e;
+}
+
+.badge.free {
+  background: #26292f;
+  color: #9aa2b1;
+}
+
+/* --- conflict heatmap --------------------------------------------------- */
+
+.heatmap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.heat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 4.2rem;
+  padding: 0.5rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  cursor: help;
+}
+
+.heat-port {
+  font-weight: 700;
+}
+
+.heat-icon {
+  font-size: 1.1rem;
+}
+
+.heat-collision {
+  background: #3a2a1d;
+  border: 1px solid #b06a2e;
+}
+
+.heat-squatter {
+  background: #3a1d1d;
+  border: 1px solid #b02e2e;
+}
+
+.heat-zombie {
+  background: #2a1d3a;
+  border: 1px solid #6a2eb0;
+}
+
+/* --- squatter list ------------------------------------------------------ */
+
+.squatter-list {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.squatter-list li {
+  margin: 0.35rem 0;
+}
+
+/* --- table -------------------------------------------------------------- */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid #2c313a;
+  vertical-align: top;
+}
+
+th {
+  color: #9aa2b1;
+  font-weight: 600;
+}
+
+.port-cell {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.process-cell {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions-cell {
+  white-space: nowrap;
+}
+
+.no-actions {
+  color: #565d6b;
+}
+
+/* --- buttons ------------------------------------------------------------ */
+
+button {
+  font: inherit;
+  border-radius: 6px;
+  border: 1px solid #3a4150;
+  background: #262b34;
+  color: #e6e8ec;
+  padding: 0.25rem 0.7rem;
+  margin-right: 0.35rem;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #313846;
+}
+
+button.danger {
+  border-color: #7a2e2e;
+  color: #ffb4b4;
+}
+
+button.danger:hover {
+  background: #3a1d1d;
+}
+
+button.armed {
+  background: #7a2e2e;
+  color: #ffffff;
+  border-color: #b04040;
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(176, 64, 64, 0.5);
+  }
+  to {
+    box-shadow: 0 0 0 6px rgba(176, 64, 64, 0);
+  }
+}
+
+.refresh {
+  margin-left: auto;
+}

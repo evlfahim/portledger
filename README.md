@@ -254,6 +254,43 @@ $ curl -s -X POST http://127.0.0.1:3189/api/actions \
 { "action": { "type": "release", "result": "ok", "detail": "released intent ... (curl-test, port 4711)" } }
 ```
 
+## Web dashboard (`apps/web`)
+
+A Preact + Vite single-page dashboard over the localhost API — a thin adapter
+that never touches node primitives.
+
+Run it against a live API:
+
+```console
+$ portledger serve --port 3199 &        # API on 127.0.0.1:3199
+$ cd apps/web && npm run build && npm run preview   # dashboard on :4173
+```
+
+The dashboard resolves its API base URL from `window.PORTLEDGER_API` when set,
+otherwise from the page origin (same-origin production serving).
+
+What it renders:
+
+- **Port table** — one row per `GET /api/ports` record, with state badges
+  (`claimed · alive`, `claimed · idle`, `SQUATTER`, `zombie`, `free`), resolved
+  project, process summary, and claimants. Rows are sorted attention-first
+  (squatters and zombies on top).
+- **Conflict heatmap** — one cell per `GET /api/conflicts` entry, colored by
+  kind (collision / squatter / zombie) with a tooltip showing the suggested
+  winner and next-free port.
+- **Squatter list** — every `unclaimed-alive` and `zombie` record with a kill
+  button.
+- **Action buttons with two-step confirm** — the first click on *kill* /
+  *release* arms the button (it flips to "confirm kill?" and pulses); the
+  second click within 4 seconds fetches `GET /api/confirm-token` and POSTs the
+  action to `/api/actions`. A stray or drive-by click can never fire an action.
+
+Auto-refreshes every 5 seconds. Tests: `apps/web/src/view.test.ts` (pure view
+helpers) and `apps/web/src/app.test.tsx` (jsdom integration: renders the real
+`<App>` against a real `createApiServer` with a FakeDriver, asserts the
+rendered row count equals `GET /api/ports` records, and exercises the
+two-step confirm end to end).
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
