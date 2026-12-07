@@ -1,0 +1,26 @@
+{
+  "name": "@portledger/vscode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PortLedger VS Code extension — thin adapter over @portledger/core",
+  "displayName": "PortLedger",
+  "categories": ["Other"],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": []
+  },
+  "scripts": {
+    "compile": "tsup src/extension.ts --format cjs --external vscode --clean --out-dir dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@portledger/core": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0"
+  }
+}

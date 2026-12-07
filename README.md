@@ -1,0 +1,52 @@
+# PortLedger
+
+A local-first ledger that doesn't just tell you which process holds port 3000 — it
+remembers who reserved it, why, which project it belongs to, who else is fighting for
+it, and ends in a one-click kill or reassign instead of a wall of text.
+
+Zero runtime dependencies in core, zero network calls, append-only JSONL storage.
+
+## Monorepo layout
+
+```
+packages/core    Pure core logic (no DOM, no HTTP, no CLI imports).
+                 Exports pure functions over injected ScannerDriver/Clock.
+apps/cli         Thin CLI adapter over @portledger/core (bin: `portledger`).
+apps/web         Preact + Vite localhost dashboard adapter.
+apps/vscode      VS Code extension adapter (TreeDataProvider, status bar, code lens).
+```
+
+Core never touches a UI primitive — every app is a thin adapter calling the same
+core API, so JetBrains / headless / browser adapters are new code, not refactors.
+
+## Requirements
+
+- Node 20+ (developed on Node 22)
+- npm 10+ (workspaces)
+
+## Quick start
+
+```bash
+npm install        # install all workspaces
+npm test           # run vitest suite (exits 0)
+npm run build      # tsup builds core+cli+vscode, vite build for web
+npm run typecheck  # strict TS check across all workspaces
+
+node apps/cli/dist/index.js            # prints core health
+node apps/cli/dist/index.js --version  # prints version
+```
+
+## Development
+
+- Tests live next to source as `*.test.ts` and are picked up by the root
+  `vitest.config.ts`.
+- TypeScript is strict everywhere (`tsconfig.base.json`: `strict`,
+  `noUncheckedIndexedAccess`, `noImplicitOverride`).
+- Builds use tsup (core, cli, vscode) and Vite (web). Build output goes to
+  `dist/` folders and is never committed.
+
+## Roadmap
+
+See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
+four-state triage, conflict matrix, kill/reassign actions with audit trail,
+watch daemon, history/undo, and the VS Code plugin.

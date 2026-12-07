@@ -1,0 +1,17 @@
+{
+  "name": "@portledger/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PortLedger CLI — thin adapter over @portledger/core",
+  "type": "module",
+  "bin": {
+    "portledger": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@portledger/core": "0.1.0"
+  }
+}

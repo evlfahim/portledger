@@ -1,0 +1,21 @@
+{
+  "name": "portledger-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PortLedger — a local-first port ledger with intent memory and one-click kill/reassign",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  }
+}
