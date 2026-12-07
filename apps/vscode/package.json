@@ -11,11 +11,37 @@
   "main": "./dist/extension.js",
   "activationEvents": [],
   "contributes": {
-    "commands": []
+    "commands": [
+      {
+        "command": "portledger.refresh",
+        "title": "PortLedger: Refresh"
+      },
+      {
+        "command": "portledger.reserve",
+        "title": "PortLedger: Reserve Port"
+      },
+      {
+        "command": "portledger.release",
+        "title": "PortLedger: Release Intent"
+      },
+      {
+        "command": "portledger.kill",
+        "title": "PortLedger: Kill Squatter"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "portledger.ports",
+          "name": "PortLedger Ports"
+        }
+      ]
+    }
   },
   "scripts": {
-    "compile": "tsup src/extension.ts --format cjs --external vscode --clean --out-dir dist",
-    "typecheck": "tsc --noEmit"
+    "compile": "tsup src/extension.ts --format cjs --external vscode --external @portledger/core --clean --out-dir dist",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@portledger/core": "0.1.0"

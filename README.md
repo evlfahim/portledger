@@ -326,6 +326,42 @@ helpers) and `apps/web/src/app.test.tsx` (jsdom integration: renders the real
 rendered row count equals `GET /api/ports` records, and exercises the
 two-step confirm end to end).
 
+## VS Code extension (`apps/vscode`)
+
+A thin adapter over `@portledger/core` — the extension never touches a port or
+a process directly; it calls the same pure core functions the CLI and web
+dashboard use (`scanPorts` over `defaultDriver()` + `JsonlLedger`, `reserve`,
+`release`, `executeAction`).
+
+What it contributes:
+
+- **Port tree** (`portledger.ports` view in the Explorer) — scan results grouped
+  by triage state (Claimed · alive / Claimed · idle / Squatters / Zombies); each
+  port expands to its process, project, intent, and claimant details.
+- **Status bar item** — live conflict count (`$(warning) PortLedger: N conflicts`,
+  green `$(pass)` at zero); clicking it runs `portledger.refresh`.
+- **Code lens on `.portledger.json`** — one lens per declared port showing live
+  claimant status (`port 3000: claimed-alive · pid 4242 (node) · claims: alice/api`).
+- **Commands** — `portledger.refresh`, `portledger.reserve` (port/project/why
+  prompts, 8h default TTL), `portledger.release` (quick-pick over active
+  intents), `portledger.kill` (squatters only, modal confirmation, SIGTERM →
+  SIGKILL tree walk via core `executeAction`, recorded in the audit log).
+
+Build and test:
+
+```console
+$ cd apps/vscode
+$ npm run compile     # tsup -> dist/extension.js (CJS, vscode + core external)
+$ npm test            # 10 tests against a mocked extension host
+```
+
+Tests run without a real VS Code instance: the `vscode` module is aliased to
+`test/vscode-mock.ts` (see `apps/vscode/vitest.config.ts`), and the scan
+pipeline is driven by a `FakeDriver` over the checked-in core fixtures, so no
+real ports are touched. The activation test asserts the tree provider, status
+bar, code lens provider, and all four commands are registered — and cleanly
+disposed with the extension context.
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
