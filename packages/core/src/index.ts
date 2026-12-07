@@ -7,6 +7,9 @@
  */
 export const version = '0.1.0';
 
+export * from './types';
+export * from './ledger';
+
 /** Placeholder for the pure scan API (implemented in step 3+). */
 export interface CoreHealth {
   ok: boolean;

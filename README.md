@@ -45,6 +45,27 @@ node apps/cli/dist/index.js --version  # prints version
 - Builds use tsup (core, cli, vscode) and Vite (web). Build output goes to
   `dist/` folders and is never committed.
 
+## Core domain model & ledger
+
+`packages/core/src/types.ts` defines the domain: `PortRecord`, `ProcessInfo`,
+`Intent`, `Claim`, `Conflict`, `Action`, `DriftEvent`, and the `LedgerEvent`
+union. `packages/core/src/ledger.ts` implements the append-only JSONL ledger:
+
+```ts
+import { JsonlLedger, loadLedger } from '@portledger/core';
+
+const ledger = new JsonlLedger({ dir: '~/.portledger' });
+ledger.reserveIntent({ port: 3000, project: 'api', why: 'dev server', ttlMs: 8 * 3600e3, createdBy: 'alice' });
+const { entries, corrupt } = loadLedger({ dir: '~/.portledger' });
+```
+
+- Every entry carries a schema version (`v`), sequence number (`seq`), and ISO timestamp.
+- Writes are atomic: content goes to a temp file then `rename()`s over the ledger.
+- Corrupt lines are tolerated on read (reported in `corrupt`, never thrown) and
+  compacted away on the next append.
+- `migrateEntries()` / `loadLedger()` normalize older-schema entries to the
+  current `SCHEMA_VERSION`.
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,
