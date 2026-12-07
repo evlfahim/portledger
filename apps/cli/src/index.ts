@@ -18,6 +18,8 @@ import {
   executeAction,
   findFreePort,
   detectConflicts,
+  projectHistory,
+  queryHoldings,
   reserve as reserveIntent,
   resolveProject,
   runWatchLoop,
@@ -453,51 +455,48 @@ async function cmdReassign(ctx: CliContext, args: ParsedArgs): Promise<void> {
 async function cmdHistory(ctx: CliContext, args: ParsedArgs): Promise<void> {
   const port = flagInt(args.flags, 'port') ?? Number.parseInt(args.positional[0] ?? '', 10);
   const since = flagStr(args.flags, 'since');
-  const sinceMs = since ? Date.parse(since) : Number.NaN;
-  const read = ctx.ledger.read();
+  const sinceMs = since ? Date.parse(since) : undefined;
+  const until = flagStr(args.flags, 'until');
+  const untilMs = until ? Date.parse(until) : undefined;
+  if (since !== undefined && sinceMs === undefined) {
+    process.stderr.write(`Invalid --since date: ${since}\n`);
+    process.exit(1);
+  }
+  if (until !== undefined && untilMs === undefined) {
+    process.stderr.write(`Invalid --until date: ${until}\n`);
+    process.exit(1);
+  }
 
-  // Build per-project time-on-port from intent lifecycle events.
-  interface Holding { project: string; intentId: string; start: number; end: number; why: string }
-  const holdings: Holding[] = [];
-  const open = new Map<string, { project: string; start: number; why: string }>();
-  for (const e of read.entries) {
-    if (e.payload.type === 'intent.reserved') {
-      const i = e.payload.intent;
-      if (port !== undefined && i.port !== port) continue;
-      open.set(i.id, { project: i.project, start: Date.parse(i.createdAt), why: i.why });
-    } else if (e.payload.type === 'intent.released') {
-      const o = open.get(e.payload.intentId);
-      if (o) {
-        holdings.push({ ...o, intentId: e.payload.intentId, end: Date.parse(e.payload.releasedAt) });
-        open.delete(e.payload.intentId);
-      }
-    }
-  }
-  const now = Date.now();
-  for (const o of open.values()) {
-    holdings.push({ ...o, intentId: '(active)', end: now });
-  }
-  const filtered = Number.isNaN(sinceMs)
-    ? holdings
-    : holdings.filter((h) => h.end >= sinceMs);
-
-  const byProject = new Map<string, { ms: number; intents: number }>();
-  for (const h of filtered) {
-    const cur = byProject.get(h.project) ?? { ms: 0, intents: 0 };
-    cur.ms += Math.max(0, h.end - h.start);
-    cur.intents += 1;
-    byProject.set(h.project, cur);
-  }
-  const summary = [...byProject.entries()]
-    .map(([project, v]) => ({ project, msOnPort: v.ms, intents: v.intents }))
-    .sort((a, b) => b.msOnPort - a.msOnPort);
+  // Per-project time-on-port from the core history engine.
+  const holdings = queryHoldings(ctx.ledger, {
+    port: Number.isInteger(port) ? port : undefined,
+    sinceMs,
+    untilMs,
+  });
+  const summary = projectHistory(ctx.ledger, {
+    port: Number.isInteger(port) ? port : undefined,
+    sinceMs,
+    untilMs,
+  });
 
   if (ctx.json) {
-    out(ctx, { port: port ?? null, since: since ?? null, holdings: filtered, byProject: summary }, '');
+    out(
+      ctx,
+      {
+        port: Number.isInteger(port) ? port : null,
+        since: since ?? null,
+        until: until ?? null,
+        holdings,
+        byProject: summary,
+      },
+      '',
+    );
     return;
   }
   const lines = [
-    port !== undefined ? `history for port ${String(port)}:` : 'history (all ports):',
+    Number.isInteger(port)
+      ? `history for port ${String(port)}:`
+      : 'history (all ports):',
     '',
   ];
   if (summary.length === 0) {

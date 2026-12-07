@@ -170,7 +170,9 @@ await executeAction('undo', {}, { ledger }); // re-reserves the last released in
   backup before touching the file. `dryRun: true` computes everything and
   touches nothing.
 - **release / undo** — release delegates to the intent engine; undo reverses
-  the most recent release by re-reserving its intent ("restored by undo").
+  the most recent release by re-reserving its intent verbatim (same port,
+  project, why, TTL, and author), so the round trip
+  reserve → release → undo restores the exact prior state.
 
 Verified by `actions.test.ts` (19 tests): a real listening server is spawned
 in a child process, killed via `executeAction('kill')`, and the test asserts
@@ -193,7 +195,7 @@ portledger release <intent-id>           release an intent (audited, undoable)
 portledger conflicts                     detect collisions, squatters, zombies
 portledger kill <port> [--pid N] [--dry-run]
 portledger reassign <port> --config <file> [--range-start N] [--range-end N] [--dry-run]
-portledger history [port] [--since <iso-date>]
+portledger history [port] [--since <iso-date>] [--until <iso-date>]
 portledger watch [--interval <sec>] [--once]
 portledger undo [--id <action-id>]       reverse the most recent release
 ```

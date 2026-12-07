@@ -540,12 +540,15 @@ export async function executeAction(
           );
         }
         const [, intentId, project, portStr] = m;
+        // Restore the original reservation verbatim (why, ttl, author) so the
+        // undo truly reverses the release rather than minting a new intent.
+        const original = findIntent(options.ledger, intentId ?? '');
         const restored = options.ledger.reserveIntent({
           port: Number.parseInt(portStr ?? '0', 10),
           project: project ?? '',
-          why: 'restored by undo',
-          ttlMs: null,
-          createdBy: actor,
+          why: original?.why ?? 'restored by undo',
+          ttlMs: original?.ttlMs ?? null,
+          createdBy: original?.createdBy ?? actor,
         });
         return restored.payload.type === 'intent.reserved'
           ? record(
@@ -571,6 +574,21 @@ export async function executeAction(
       params.dryRun ?? false,
     );
   }
+}
+
+/**
+ * Look up an intent (any status) by id from the ledger event stream.
+ */
+function findIntent(ledger: JsonlLedger, intentId: string) {
+  for (const entry of ledger.read().entries) {
+    if (
+      entry.payload.type === 'intent.reserved' &&
+      entry.payload.intent.id === intentId
+    ) {
+      return entry.payload.intent;
+    }
+  }
+  return null;
 }
 
 /**

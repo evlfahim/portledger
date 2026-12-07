@@ -14,6 +14,7 @@ export * from './resolver';
 export * from './intent';
 export * from './actions';
 export * from './watch';
+export * from './history';
 
 /** Placeholder for the pure scan API (implemented in step 3+). */
 export interface CoreHealth {
