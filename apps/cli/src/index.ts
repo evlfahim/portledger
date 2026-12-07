@@ -20,6 +20,7 @@ import {
   detectConflicts,
   reserve as reserveIntent,
   resolveProject,
+  runWatchLoop,
   triage,
   version,
   type Action,
@@ -532,59 +533,37 @@ async function cmdWatch(ctx: CliContext, args: ParsedArgs): Promise<void> {
   const intervalMs = (flagInt(args.flags, 'interval') ?? 5) * 1000;
   // --once may be stored as boolean true or as a string value.
   const onceFlag = args.flags.get('once');
-  const iterations = onceFlag !== undefined ? 1 : Infinity;
-  let previous = new Set<number>();
-  let round = 0;
-  for (;;) {
-    round++;
-    let listeners: Listener[];
-    try {
-      listeners = await ctx.driver.scan();
-    } catch (err) {
-      fail(driverErrorMessage(err), ctx.json);
-      return;
-    }
-    const current = new Set(listeners.map((l) => l.port));
-    const intents = ctx.ledger.activeIntents();
-    const intentPorts = new Set(intents.map((i) => i.port));
+  const maxRounds = onceFlag !== undefined ? 1 : Infinity;
 
-    for (const port of current) {
-      if (!previous.has(port) && !intentPorts.has(port)) {
-        const l = listeners.find((x) => x.port === port);
-        ctx.ledger.append({
-          type: 'event.drift',
-          drift: {
-            kind: 'new-squatter',
-            port,
-            detail: `new listener pid ${String(l?.pid ?? '?')} (${l?.process?.name ?? 'unknown'}) with no intent`,
-            at: new Date().toISOString(),
-          },
-        });
-        if (!ctx.json) process.stdout.write(`[drift] new squatter on port ${String(port)}\n`);
-      }
+  // Seed the "already reported" set from the ledger so a daemon restart never
+  // re-emits drift events that were already audited.
+  const reportedPorts = new Set<number>();
+  for (const entry of ctx.ledger.read().entries) {
+    if (entry.payload.type === 'event.drift') {
+      reportedPorts.add(entry.payload.drift.port);
     }
-    for (const intent of intents) {
-      if (!current.has(intent.port)) {
-        // claimed-idle is normal; only flag when it was previously alive
-        if (previous.has(intent.port)) {
-          ctx.ledger.append({
-            type: 'event.drift',
-            drift: {
-              kind: 'listener-gone',
-              port: intent.port,
-              detail: `listener gone on reserved port ${String(intent.port)} (${intent.project})`,
-              at: new Date().toISOString(),
-            },
-          });
-          if (!ctx.json) process.stdout.write(`[drift] listener gone on reserved port ${String(intent.port)}\n`);
-        }
-      }
-    }
-    previous = current;
-    if (round >= iterations) break;
-    await new Promise((r) => setTimeout(r, intervalMs));
   }
-  if (ctx.json) out(ctx, { watchedRounds: round }, '');
+
+  const result = await runWatchLoop({
+    driver: ctx.driver,
+    ledger: ctx.ledger,
+    intervalMs,
+    maxRounds,
+    initialReportedPorts: reportedPorts,
+    onEvent: (event) => {
+      if (!ctx.json) {
+        process.stdout.write(
+          `[drift] ${event.kind} on port ${String(event.port)}: ${event.detail}\n`,
+        );
+      }
+    },
+  });
+
+  if (ctx.json) {
+    out(ctx, { watchedRounds: result.rounds, events: result.events }, '');
+  } else if (result.events.length === 0) {
+    process.stdout.write('no drift detected\n');
+  }
 }
 
 function driverErrorMessage(err: unknown): string {
