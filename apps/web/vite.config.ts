@@ -20,7 +20,7 @@ const nodeBuiltinsStub = {
       // in a browser context (the dashboard talks to the HTTP API instead).
       const names = [
         'appendFileSync', 'existsSync', 'mkdirSync', 'readFileSync',
-        'renameSync', 'writeFileSync', 'join',
+        'renameSync', 'writeFileSync', 'join', 'execFile', 'promisify',
       ];
       const stub = (n: string) =>
         `export const ${n} = () => { throw new Error('node:${n} is unavailable in the browser build'); };`;

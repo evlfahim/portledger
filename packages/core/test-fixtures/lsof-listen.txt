@@ -1,0 +1,5 @@
+COMMAND  PID USER   FD   TYPE            DEVICE SIZE/OFF NODE NAME
+node    4242 alice   23u  IPv4 0x12345678      0t0  TCP 127.0.0.1:3000 (LISTEN)
+node    5173 alice   30u  IPv6 0x9abcdef0      0t0  TCP [::1]:5173 (LISTEN)
+nginx   8080 root     8u  IPv4 0xaaaa1111      0t0  TCP *:80 (LISTEN)
+python  9090 bob     11u IPv4 0xbbbb2222      0t0  TCP 0.0.0.0:8000 (LISTEN)

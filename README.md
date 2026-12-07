@@ -66,6 +66,27 @@ const { entries, corrupt } = loadLedger({ dir: '~/.portledger' });
 - `migrateEntries()` / `loadLedger()` normalize older-schema entries to the
   current `SCHEMA_VERSION`.
 
+## Scanner drivers
+
+`packages/core/src/scanner.ts` defines the `ScannerDriver` interface
+(`name`, `isSupported()`, `scan(): Promise<Listener[]>`) plus three
+implementations:
+
+- **`LsofDriver`** — macOS/Linux via `lsof -nP -iTCP -sTCP:LISTEN`.
+  Whitespace-aligned output is parsed by the pure `parseLsofLine()` /
+  `parseLsofOutput()` helpers; lsof's exit-1 "no matches" is treated as
+  an empty list, and `*` / `[::1]` addresses are normalized.
+- **`WindowsDriver`** — Windows via PowerShell
+  `Get-NetTCPConnection -State Listen | ConvertTo-Json`. On non-Windows
+  hosts `isSupported()` returns false and `scan()` throws
+  `UnsupportedDriverError` with a clear message (graceful degradation).
+- **`FakeDriver`** — reads a JSON fixture (`Listener[]` or
+  `{ listeners: [...] }`) so tests never touch real ports. Fixtures live
+  in `packages/core/test-fixtures/`.
+
+`defaultDriver()` picks the host-appropriate driver. Parsing is verified
+against checked-in fixtures: `npm test -- scanner` (15 tests).
+
 ## Roadmap
 
 See `SENTRY-PLAN.md` for the full 14-step plan: intent ledger, claimants registry,

@@ -41,6 +41,34 @@ export type PortState =
   | 'zombie'
   | 'free';
 
+/**
+ * A raw listener as reported by a ScannerDriver, before attribution
+ * (project resolution, intent matching, triage happen in later layers).
+ */
+export interface Listener {
+  port: number;
+  protocol: Protocol;
+  /** Bind address, e.g. "127.0.0.1", "0.0.0.0", "::". "*" is normalized to "0.0.0.0". */
+  address: string;
+  pid: number;
+  /** Process details when the platform driver can supply them. */
+  process: ProcessInfo | null;
+}
+
+/**
+ * Platform-specific port scanner. The core `scan()` function is pure over
+ * this interface; adapters inject the driver matching the host OS (or a
+ * FakeDriver backed by JSON fixtures in tests).
+ */
+export interface ScannerDriver {
+  /** Human-readable driver name, e.g. "lsof" or "windows-nettcp". */
+  readonly name: string;
+  /** True when this driver can run on the current platform. */
+  isSupported(): boolean;
+  /** Snapshot of all TCP listeners. Resolves to [] when nothing listens. */
+  scan(): Promise<Listener[]>;
+}
+
 /** One listening (or reserved) port, fully attributed. */
 export interface PortRecord {
   port: number;

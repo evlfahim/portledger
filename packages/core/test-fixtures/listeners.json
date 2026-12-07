@@ -1,0 +1,32 @@
+{
+  "listeners": [
+    {
+      "port": 3000,
+      "protocol": "tcp",
+      "address": "127.0.0.1",
+      "pid": 4242,
+      "process": {
+        "pid": 4242,
+        "ppid": 1,
+        "name": "node",
+        "cmdline": ["node", "server.js"],
+        "cwd": "/tmp/api",
+        "startedAt": "2026-12-07T10:00:00.000Z"
+      }
+    },
+    {
+      "port": 5173,
+      "protocol": "tcp",
+      "address": "0.0.0.0",
+      "pid": 5173,
+      "process": {
+        "pid": 5173,
+        "ppid": 1,
+        "name": "vite",
+        "cmdline": ["vite", "--host"],
+        "cwd": "/tmp/web",
+        "startedAt": "2026-12-07T10:05:00.000Z"
+      }
+    }
+  ]
+}
