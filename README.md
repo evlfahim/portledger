@@ -214,6 +214,47 @@ children are proven to require SIGKILL escalation; reassign dry-run leaves
 files untouched while the real run writes the `.bak` backup; release → undo
 round-trips the intent.
 
+## Architecture: core vs adapters
+
+Everything lives in `packages/core` with no DOM, no HTTP, and no CLI imports.
+Core exports pure functions (`scan` pipeline pieces, `loadLedger()`,
+`triage()`, `detectConflicts()`, `executeAction()`) over an injected
+`ScannerDriver` and `Clock`. The CLI, the web dashboard, and the VS Code
+extension are three thin adapters that each call the same core API:
+
+```
+                 ┌──────────────────────────────────────────────┐
+                 │                packages/core                 │
+                 │  (pure TS, zero runtime deps, no UI/HTTP)    │
+                 │                                              │
+                 │  types.ts        PortRecord Intent Claim …   │
+                 │  ledger.ts       append-only JSONL + audit   │
+                 │  scanner.ts      ScannerDriver interface     │
+                 │                  ├ LsofDriver (macOS/Linux)  │
+                 │                  ├ WindowsDriver (PS)        │
+                 │                  └ FakeDriver (fixtures)     │
+                 │  resolver.ts     cwd → project → claims      │
+                 │  intent.ts       reserve/release/TTL/triage  │
+                 │  actions.ts      kill/reassign/release/undo  │
+                 │  history.ts      time-on-port queries        │
+                 │  watch.ts        drift detection loop        │
+                 │  server.ts       HTTP API (separate export   │
+                 │                  @portledger/core/server)    │
+                 └───────▲──────────────▲──────────────▲────────┘
+                         │              │              │
+                  ┌──────┴─────┐  ┌─────┴──────┐  ┌────┴─────────┐
+                  │  apps/cli  │  │  apps/web  │  │ apps/vscode  │
+                  │ argv →     │  │ Preact SPA │  │ TreeData-    │
+                  │ core calls │  │ over the   │  │ Provider,    │
+                  │ (--json)   │  │ localhost  │  │ status bar,  │
+                  │            │  │ HTTP API   │  │ code lens    │
+                  └────────────┘  └────────────┘  └──────────────┘
+```
+
+Because core never touches a UI primitive, wrapping it for JetBrains, a
+CLI-only headless mode, or a browser extension is a new adapter, not a
+refactor (see [Turn it into a plugin](#turn-it-into-a-plugin)).
+
 ## CLI (`apps/cli`)
 
 A thin adapter over `@portledger/core` — every command accepts `--json` for
@@ -231,24 +272,245 @@ portledger reassign <port> --config <file> [--range-start N] [--range-end N] [--
 portledger history [port] [--since <iso-date>] [--until <iso-date>]
 portledger watch [--interval <sec>] [--once]
 portledger undo [--id <action-id>]       reverse the most recent release
+portledger serve [--port N]              localhost HTTP API for the dashboard
 ```
 
-Example:
+### `scan` — snapshot every listener, attributed and triaged
 
 ```console
-$ node apps/cli/dist/index.js scan --json
+$ portledger scan
+portledger scan — driver lsof at 2026-12-07T09:22:27.142Z
+
+  PORT     STATE            PROJECT          PID    ADDRESS      WHY
+  4711     claimed-alive    demo             49170  127.0.0.1
+  4399     unclaimed-alive  -                17751  127.0.0.1
+
+  1 conflict(s) — run "portledger conflicts"
+```
+
+`--json` returns `{ scannedAt, driver, records, conflicts }` — parseable JSON
+containing every listener with its triage state, resolved project, process,
+and matching intent:
+
+```console
+$ portledger scan --json
 {
-  "scannedAt": "2026-12-07T08:17:00.000Z",
+  "scannedAt": "2026-12-07T09:22:27.142Z",
   "driver": "lsof",
-  "records": [ { "port": 4399, "state": "unclaimed+alive", "process": { "pid": 17751, "name": "node" }, ... } ],
+  "records": [
+    {
+      "port": 4711,
+      "state": "claimed-alive",
+      "address": "127.0.0.1",
+      "process": { "pid": 49170, "name": "node" },
+      "project": "demo",
+      "intentId": "id-1796635347228-44783"
+    }
+  ],
   "conflicts": []
 }
 ```
 
-Safety note on `kill`: the CLI computes its own pid plus every ancestor pid
-and passes them as `excludePids` to the core kill executor, so a listener
-that happens to be an ancestor of the CLI can never cause the CLI to
-self-terminate mid-action.
+### `reserve` — record an intent (the *why*, not just the *what*)
+
+```console
+$ portledger reserve 4711 --project demo --why "smoke test" --ttl 1h
+reserved port 4711 for demo — "smoke test" (id id-1796635347228-44783)
+```
+
+TTL accepts `ms`, `s`, `m`, `h`, `d` suffixes (`8h`, `30m`, `45s`, `1d`) or a
+bare number of seconds; omit `--ttl` for "until released".
+
+### `release` — release an intent (audited, undoable)
+
+```console
+$ portledger release id-1796635347228-44783
+ok: released intent id-1796635347228-44783 (port 4711, project demo)
+```
+
+Releases route through the core action executor, so they land in the audit
+trail and can be reversed with `undo`.
+
+### `conflicts` — collisions, squatters, zombies
+
+```console
+$ portledger conflicts
+2 conflict(s):
+
+  port 4711  [squatter]
+  port 3000  [port-collision]  winner: alice/api  next free: 3001
+    claim: api by alice (/home/alice/code/api/.portledger.json)
+    claim: web by bob (/home/bob/code/web/.portledger.json)
+```
+
+### `kill` — kill the listener on a port
+
+```console
+$ portledger kill 4711 --dry-run
+would kill pid 49170 (node) on port 4711
+
+$ portledger kill 4711
+ok: killed process tree of pid 49170 (SIGTERM, 2 process(es))
+```
+
+`--pid N` targets a pid directly; `--dry-run` resolves the target and prints
+what it would do without signalling anything.
+
+### `reassign` — find a free port and rewrite a config file
+
+```console
+$ portledger reassign 4711 --config .env --range-start 4800 --range-end 4899 --dry-run
+ok: would reassign port 4711 -> 4800 in /home/alice/code/api/.env (dry-run, no files touched); 1 replacement(s)
+```
+
+The real run probes the range with TCP binds, writes a `.bak` backup, then
+rewrites the old port with word-boundary matching (4711 never matches 47110).
+
+### `history` — per-project time-on-port
+
+```console
+$ portledger history 4711
+history for port 4711:
+
+  demo                 2h14m        3 intent(s)
+```
+
+`--since` / `--until` accept ISO dates; `--json` returns `{ holdings, byProject }`.
+
+### `watch` — drift daemon
+
+```console
+$ portledger watch --interval 5
+[drift] new-squatter on port 4711: pid 49170 (node) listening with no intent
+[drift] expired-intent on port 3000: intent id-…-44783 TTL elapsed
+```
+
+`--once` runs a single round (useful in CI); drift events are appended to the
+audit log, and a daemon restart never re-emits already-audited events.
+
+### `undo` — reverse the last release
+
+```console
+$ portledger undo
+ok: undo re-reserved intent id-1796635347228-44783 (port 4711, project demo)
+```
+
+Re-reserves the most recent release verbatim (same port, project, why, TTL,
+author), so reserve → kill/release → undo restores the exact prior state.
+
+### `ledger` — inspect the append-only log
+
+```console
+$ portledger ledger
+ledger: /home/alice/.portledger/ledger.jsonl
+entries: 1  corrupt: 0
+
+  #   1 2026-12-07T09:22:27.228Z  intent.reserved
+         port 4711 project=demo why="smoke test" ttl=3600000 by=alice
+```
+
+`--port N` filters to one port's history; `--kind K` filters by entry kind
+(`intent.reserved`, `intent.released`, `action.executed`, `event.drift`, …).
+
+## `.portledger.json` schema
+
+Drop a `.portledger.json` at a repo root to declare which ports the project
+needs, *before* anything is listening. PortLedger reads it during scans so
+you can see "alice/api and bob/web both claim 3000" before the collision
+happens.
+
+```json
+{
+  "project": "api",
+  "owner": "alice",
+  "ports": [3000, 3001],
+  "declaredAt": "2026-12-07T10:00:00Z"
+}
+```
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `ports` | `number[]` | **yes** | Ports this project claims. Must be non-empty; every entry an integer in 1–65535. A single invalid entry rejects the whole file (never half-trusted). |
+| `project` | `string` | no | Project name; defaults to the resolved project name (package.json `name`, else repo-root directory name). |
+| `owner` | `string` | no | Who claims the ports; defaults to `"unknown"`. |
+| `declaredAt` | `string` | no | ISO timestamp of the declaration; defaults to `null`. |
+
+Parsing rules (implemented in `parseClaimsFile()`, `packages/core/src/resolver.ts`):
+
+- The file is looked for at the resolved repo root (nearest `.git`, else
+  nearest `package.json`).
+- A missing, unparseable, or schema-invalid file returns `null` — it is
+  never thrown and never crashes a scan.
+- Claims from every repo are aggregated by `collectClaims()` /
+  `claimantsForPort()`; when two projects claim the same port,
+  `detectConflicts()` raises a `port-collision` with a suggested winner.
+
+## Security notes: kill & reassign
+
+Both actions are destructive, so they are deliberately fenced:
+
+- **Audit everything.** Every executed *and* dry-run action is appended to
+  the ledger as an `action.executed` event (`executeAction` in
+  `packages/core/src/actions.ts`). The audit log shows what ran, by whom,
+  with what result — and rejected requests (e.g. bad confirmation tokens
+  over HTTP) are recorded as `meta` entries too.
+- **kill escalates gently.** `killProcessTree()` walks the process tree
+  leaves-first, sends SIGTERM, waits a grace window, and only escalates
+  survivors to SIGKILL. It never signals pids listed in `excludePids`.
+- **The CLI can't kill itself.** The CLI computes its own pid plus every
+  ancestor pid and passes them as `excludePids`, so a listener that happens
+  to be an ancestor of the CLI can never cause self-termination mid-action.
+  The HTTP server does the same for its own process.
+- **reassign backs up before touching.** The real run writes a `.bak`
+  backup next to the config file before rewriting, and replaces ports with
+  word-boundary matching (3000 never matches 30000). `--dry-run` computes
+  the free port and the replacement count and touches nothing.
+- **HTTP actions need a token.** `POST /api/actions` requires the
+  confirmation token from `GET /api/confirm-token` (see below); the server
+  binds to `127.0.0.1` only and sends no CORS headers, so drive-by kills
+  from a malicious web page are impossible.
+- **undo covers releases, not kills.** `undo` reverses the most recent
+  *release* by re-reserving the intent verbatim. A kill is intentionally
+  not undoable — the process is gone; the audit trail is the record.
+
+## Turn it into a plugin
+
+Core logic lives entirely in `packages/core` with no DOM, no HTTP, and no
+CLI imports. `apps/vscode` is the reference adapter; the same recipe works
+for JetBrains, a headless daemon, or a browser extension:
+
+1. **Create the adapter package.** Add `apps/<name>` to the npm workspaces
+   with `@portledger/core` as a dependency. Do not copy any logic — import
+   it.
+2. **Inject the seams.** Core functions take a `ScannerDriver` and a
+   `Clock`. In production use `defaultDriver()` (lsof on macOS/Linux,
+   PowerShell on Windows); in tests use `FakeDriver` over the checked-in
+   fixtures in `packages/core/test-fixtures/` so no real ports are touched.
+3. **Reuse the scan pipeline.** The pattern every adapter follows:
+   `defaultDriver().scan()` → `resolveProject(cwd)` for attribution →
+   `triage(listeners, ledger.activeIntents(), claims)` →
+   `detectConflicts(records, intents)`. The CLI's `runScan()`
+   (`apps/cli/src/index.ts`) and the extension's `scanPorts()`
+   (`apps/vscode/src/extension.ts`) are both ~30 lines of glue.
+4. **Expose the domain through your UI primitive.** A tree view, a menu, a
+   status line, a REPL — whatever the host offers. Map triage states to
+   visual groups; the four states (`claimed-alive`, `claimed-idle`,
+   `unclaimed-alive`, `zombie`) are the natural taxonomy.
+5. **Route every action through `executeAction()`.** Never call
+   `process.kill` or rewrite files directly in the adapter. Passing
+   `{ ledger, actor, excludePids }` gives you the audit trail, the
+   self-protection, and dry-run support for free.
+6. **Confirm destructive actions twice.** Follow the VS Code extension's
+   `portledger.kill` (modal confirmation, squatters only) or the web
+   dashboard's two-step button (arm → confirm within 4s + token).
+7. **Test with the mocked host.** `apps/vscode` aliases the `vscode` module
+   to `test/vscode-mock.ts` via vitest `resolve.alias` and drives the whole
+   pipeline over `FakeDriver` fixtures — replicate that for your host's API.
+
+The VS Code extension proves the recipe end to end: a TreeDataProvider over
+`scan()` results, a status-bar conflict count, a code lens on
+`.portledger.json`, and four commands — all of it thin glue over the same
+core API the CLI and dashboard use.
 
 ## Localhost HTTP API (`portledger serve`)
 
